@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -68,3 +68,8 @@ jwt:
 
 gateway:
   secret-key: ${GATEWAY_SECRET}
+
+# Origenes permitidos por CORS (lista separada por coma).
+# Para VMA definir CORS_ALLOWED_ORIGINS con el dominio de su frontend.
+cors:
+  allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:4200,https://inmobiliaria-ivan.vercel.app,https://inmobiliaria-merruic.vercel.app}"

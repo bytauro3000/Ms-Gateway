@@ -1,15 +1,15 @@
-# Usamos el JRE de Java 17, que es más ligero para ejecución en producción
+FROM maven:3.9-eclipse-temurin-17 AS build
+
+WORKDIR /build
+COPY pom.xml .
+COPY src ./src
+RUN mvn -B -DskipTests package
+
 FROM eclipse-temurin:17-jre-alpine
 
-# Establecemos el directorio de trabajo
 WORKDIR /app
+COPY --from=build /build/target/ms-gateway-0.0.1-SNAPSHOT.jar app.jar
 
-# Copiamos el JAR generado por Maven (Asegúrate de que el nombre coincida en tu carpeta target)
-# Según tu imagen, el nombre es ms-gateway-0.0.1-SNAPSHOT.jar
-COPY target/ms-gateway-0.0.1-SNAPSHOT.jar app.jar
-
-# El Gateway escucha por defecto en el puerto 8080
 EXPOSE 8080
 
-# Comando para ejecutar la aplicación
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Xmx256m", "-Xms64m", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=160m", "-jar", "app.jar"]
