@@ -48,15 +48,22 @@ public class TipoCambioProxyController {
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .body(body);
                             }
-                            return error();
+                            return error(response.statusCode().value(), body);
                         }))
                 .timeout(Duration.ofSeconds(20))
-                .onErrorResume(e -> Mono.just(error()));
+                .onErrorResume(e -> Mono.just(error(0, e.getClass().getSimpleName() + ": " + e.getMessage())));
     }
 
-    private ResponseEntity<String> error() {
+    private ResponseEntity<String> error(int status, String body) {
+        String snippet = body == null ? "" : body.substring(0, Math.min(160, body.length()))
+                .replace("\\", "\\\\")
+                .replace("\"", "'")
+                .replace("\n", " ")
+                .replace("\r", " ");
+        String json = "{\"error\":\"No se pudo obtener el tipo de cambio SBS\",\"upstreamStatus\":"
+                + status + ",\"upstreamBody\":\"" + snippet + "\"}";
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(ERROR_BODY);
+                .body(json);
     }
 }
