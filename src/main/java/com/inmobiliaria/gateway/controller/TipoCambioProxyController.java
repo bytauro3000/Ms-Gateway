@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -36,34 +37,57 @@ public class TipoCambioProxyController {
         LocalDate hoy = LocalDate.now(ZoneId.of("America/Lima"));
         String url = String.format(BCRP_API, hoy.minusDays(7).format(FMT), hoy.format(FMT));
 
+        return fetchDirecto(url)
+                .switchIfEmpty(Mono.defer(() -> fetchViaJina(url)))
+                .map(json -> ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(json))
+                .defaultIfEmpty(ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(ERROR_BODY))
+                .onErrorResume(e -> Mono.just(ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(ERROR_BODY)));
+    }
+
+    private Mono<String> fetchDirecto(String url) {
         return webClientBuilder.build().get()
                 .uri(url)
                 .header(HttpHeaders.USER_AGENT, "Mozilla/5.0 (compatible; InmobiliariaTipoCambio/1.0)")
                 .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .exchangeToMono(response -> response.bodyToMono(String.class)
                         .defaultIfEmpty("")
-                        .map(body -> {
-                            if (response.statusCode().is2xxSuccessful() && body.trim().startsWith("{")) {
-                                return ResponseEntity.ok()
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .body(body);
-                            }
-                            return error(response.statusCode().value(), body);
-                        }))
-                .timeout(Duration.ofSeconds(20))
-                .onErrorResume(e -> Mono.just(error(0, e.getClass().getSimpleName() + ": " + e.getMessage())));
+                        .flatMap(body -> esJsonBcrpValido(body) ? Mono.just(body) : Mono.empty()))
+                .timeout(Duration.ofSeconds(15))
+                .onErrorResume(e -> Mono.empty());
     }
 
-    private ResponseEntity<String> error(int status, String body) {
-        String snippet = body == null ? "" : body.substring(0, Math.min(160, body.length()))
-                .replace("\\", "\\\\")
-                .replace("\"", "'")
-                .replace("\n", " ")
-                .replace("\r", " ");
-        String json = "{\"error\":\"No se pudo obtener el tipo de cambio SBS\",\"upstreamStatus\":"
-                + status + ",\"upstreamBody\":\"" + snippet + "\"}";
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(json);
+    private Mono<String> fetchViaJina(String url) {
+        URI jinaUri = URI.create("https://r.jina.ai/" + url);
+        return webClientBuilder.build().get()
+                .uri(jinaUri)
+                .header(HttpHeaders.ACCEPT, "text/plain")
+                .exchangeToMono(response -> response.bodyToMono(String.class)
+                        .defaultIfEmpty("")
+                        .flatMap(body -> {
+                            String json = extraerJson(body);
+                            return json != null && esJsonBcrpValido(json) ? Mono.just(json) : Mono.empty();
+                        }))
+                .timeout(Duration.ofSeconds(30))
+                .onErrorResume(e -> Mono.empty());
+    }
+
+    private String extraerJson(String body) {
+        if (body == null) return null;
+        int inicio = body.indexOf('{');
+        int fin = body.lastIndexOf('}');
+        if (inicio < 0 || fin <= inicio) return null;
+        return body.substring(inicio, fin + 1);
+    }
+
+    private boolean esJsonBcrpValido(String body) {
+        return body != null
+                && body.trim().startsWith("{")
+                && body.contains("\"periods\"");
     }
 }
